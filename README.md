@@ -71,6 +71,7 @@ npm run deploy
 - `assets.html_handling = "none"`
 - `assets.run_worker_first = true`
 - `/2fa` 和 `/2fa/*` 由 Worker 返回独立验证码页面
+- HTML 页面使用 60 秒浏览器私有缓存，带 hash 的 `/assets/*` 使用一年 `immutable` 缓存
 
 ## URL 示例
 

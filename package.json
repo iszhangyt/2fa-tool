@@ -10,7 +10,6 @@
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
-    "otpauth": "^9.4.1",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {

@@ -4,6 +4,7 @@ import {
   generateToken,
   remainingPercent,
   remainingSeconds,
+  timeCounter,
   validateSecret
 } from "./shared/totp";
 import { copyText, formatToken, requireElement, showToast } from "./shared/ui";
@@ -20,6 +21,7 @@ const config = parseConfigFromSearch(new URLSearchParams(window.location.search)
 let secret = "";
 let token = "";
 let ticker = 0;
+let tokenCounter = -1;
 
 function readSecretFromPath(): string {
   const path = window.location.pathname;
@@ -27,12 +29,25 @@ function readSecretFromPath(): string {
   return decodeURIComponent(raw.split("/")[0] ?? "");
 }
 
-function render(): void {
+async function render(): Promise<void> {
+  const timestamp = Date.now();
+  const counter = timeCounter(config, timestamp);
+  remainingEl.textContent = String(remainingSeconds(config, timestamp));
+  timerFill.style.width = `${remainingPercent(config, timestamp)}%`;
+
+  if (counter === tokenCounter && token) {
+    return;
+  }
+
   try {
-    token = generateToken(secret, config);
-    tokenValue.textContent = formatToken(token);
-    remainingEl.textContent = String(remainingSeconds(config));
-    timerFill.style.width = `${remainingPercent(config)}%`;
+    const nextToken = await generateToken(secret, config, timestamp);
+    if (counter !== timeCounter(config)) {
+      return;
+    }
+
+    tokenCounter = counter;
+    token = nextToken;
+    tokenValue.textContent = formatToken(nextToken);
   } catch (error) {
     showInvalid(error);
   }
@@ -43,6 +58,7 @@ function showInvalid(error: unknown): void {
     error instanceof TotpInputError ? error.message : "密钥无效，请检查链接";
   window.clearInterval(ticker);
   token = "";
+  tokenCounter = -1;
   tokenBox.classList.add("is-invalid");
   tokenValue.textContent = "密钥无效";
   timerBox.hidden = true;
@@ -52,6 +68,7 @@ function showInvalid(error: unknown): void {
 function showUsage(): void {
   window.clearInterval(ticker);
   token = "";
+  tokenCounter = -1;
   tokenBox.hidden = true;
   timerBox.hidden = true;
   hint.hidden = true;
@@ -84,8 +101,10 @@ try {
     showUsage();
   } else {
     secret = validateSecret(pathSecret);
-    render();
-    ticker = window.setInterval(render, 500);
+    void render();
+    ticker = window.setInterval(() => {
+      void render();
+    }, 500);
   }
 } catch (error) {
   showInvalid(error);

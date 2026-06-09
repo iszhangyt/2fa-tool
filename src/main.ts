@@ -1,4 +1,3 @@
-import QRCode from "qrcode";
 import {
   DEFAULT_CONFIG,
   configSummary,
@@ -13,6 +12,7 @@ import {
   normalizeSecret,
   remainingPercent,
   remainingSeconds,
+  timeCounter,
   validateSecret
 } from "./shared/totp";
 import { copyText, formatToken, requireElement, showToast } from "./shared/ui";
@@ -58,11 +58,19 @@ const cancelSaveButton = requireElement<HTMLButtonElement>("#cancelSave");
 let activeSecret = "";
 let activeConfig = DEFAULT_CONFIG;
 let activeToken = "";
+let activeCounter = -1;
 let ticker = 0;
 let codeAutoRefreshEnabled = false;
 let qrAutoRefreshEnabled = false;
 let refreshTimer = 0;
 let qrRenderVersion = 0;
+let generationVersion = 0;
+let qrCodeModulePromise: Promise<typeof import("qrcode")> | null = null;
+
+async function loadQrCodeModule(): Promise<typeof import("qrcode")> {
+  qrCodeModulePromise ??= import("qrcode");
+  return qrCodeModulePromise;
+}
 
 function readConfigFromForm(): TotpConfig {
   return normalizeConfig({
@@ -208,20 +216,41 @@ function updateTimer(): void {
     return;
   }
 
-  try {
-    const nextToken = generateToken(activeSecret, activeConfig);
-    if (nextToken !== activeToken) {
-      activeToken = nextToken;
-      tokenValue.textContent = formatToken(nextToken);
-    }
+  const secret = activeSecret;
+  const config = activeConfig;
+  const timestamp = Date.now();
+  const counter = timeCounter(config, timestamp);
+  remainingSecondsEl.textContent = String(remainingSeconds(config, timestamp));
+  timerFill.style.width = `${remainingPercent(config, timestamp)}%`;
 
-    const remaining = remainingSeconds(activeConfig);
-    remainingSecondsEl.textContent = String(remaining);
-    timerFill.style.width = `${remainingPercent(activeConfig)}%`;
-  } catch (error) {
-    stopTicker();
-    showError(error);
+  if (counter === activeCounter && activeToken) {
+    return;
   }
+
+  void generateToken(secret, config, timestamp)
+    .then((nextToken) => {
+      if (
+        secret !== activeSecret ||
+        config !== activeConfig ||
+        counter !== timeCounter(config)
+      ) {
+        return;
+      }
+
+      activeCounter = counter;
+      if (nextToken !== activeToken) {
+        activeToken = nextToken;
+        tokenValue.textContent = formatToken(nextToken);
+      }
+    })
+    .catch((error) => {
+      if (secret !== activeSecret || config !== activeConfig) {
+        return;
+      }
+
+      stopTicker();
+      showError(error);
+    });
 }
 
 function startTicker(): void {
@@ -256,15 +285,22 @@ async function copyActiveToken(): Promise<void> {
 
 async function generateCurrentCode(): Promise<boolean> {
   clearStatus();
+  const version = ++generationVersion;
 
   try {
     const config = readConfigFromForm();
     const secret = validateSecret(secretInput.value);
-    const token = generateToken(secret, config);
+    const timestamp = Date.now();
+    const token = await generateToken(secret, config, timestamp);
+
+    if (version !== generationVersion) {
+      return false;
+    }
 
     activeSecret = secret;
     activeConfig = config;
     activeToken = token;
+    activeCounter = timeCounter(config, timestamp);
     tokenValue.textContent = formatToken(token);
     tokenPanel.hidden = false;
     timerPanel.hidden = false;
@@ -272,8 +308,13 @@ async function generateCurrentCode(): Promise<boolean> {
 
     return true;
   } catch (error) {
+    if (version !== generationVersion) {
+      return false;
+    }
+
     activeSecret = "";
     activeToken = "";
+    activeCounter = -1;
     tokenPanel.hidden = true;
     timerPanel.hidden = true;
     qrPanel.hidden = true;
@@ -290,6 +331,8 @@ async function drawQrCode(showStatus = true): Promise<void> {
 
   const renderVersion = ++qrRenderVersion;
   const uri = createOtpAuthUri(activeSecret, activeConfig);
+  const QRCode = await loadQrCodeModule();
+
   await QRCode.toCanvas(qrCanvas, uri, {
     margin: 1,
     width: 210,
@@ -442,6 +485,8 @@ clearSecretButton.addEventListener("click", () => {
   secretInput.value = "";
   activeSecret = "";
   activeToken = "";
+  activeCounter = -1;
+  generationVersion++;
   codeAutoRefreshEnabled = false;
   qrAutoRefreshEnabled = false;
   window.clearTimeout(refreshTimer);
