@@ -361,8 +361,7 @@ button {
 .timer-head {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 16px;
+  justify-content: center;
   color: #8a330c;
   font-size: 15px;
   font-weight: 800;
@@ -370,26 +369,14 @@ button {
 
 .timer-head strong {
   color: #8a330c;
-  font-family: "SF Mono", Monaco, "Courier New", monospace;
-  font-size: 27px;
+  font-size: 19px;
   line-height: 1;
   font-weight: 800;
 }
 
-.timer-track {
-  height: 7px;
-  margin-top: 14px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.9);
-}
-
-.timer-fill {
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  background: #f59e0b;
-  transition: width 250ms linear;
+.timer-head strong span {
+  font-family: "SF Mono", Monaco, "Courier New", monospace;
+  font-size: 24px;
 }
 
 .qr-panel {
@@ -797,7 +784,7 @@ footer {
 
 .single-timer-box {
   margin-top: 16px;
-  padding: 16px 22px;
+  padding: 18px 22px;
   border: 1px solid #ffd35a;
   border-radius: 16px;
   background: #fff9e8;
@@ -813,10 +800,6 @@ footer {
 .single-timer-box strong {
   font-family: "SF Mono", Monaco, "Courier New", monospace;
   font-size: 22px;
-}
-
-.single-track {
-  margin-top: 12px;
 }
 
 .single-copy-hint {
@@ -974,10 +957,6 @@ footer {
   .timer-panel,
   .qr-panel {
     padding: 22px 16px;
-  }
-
-  .timer-head strong {
-    font-size: 26px;
   }
 
   .saved-head {

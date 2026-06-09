@@ -10,7 +10,6 @@ import {
   createOtpAuthUri,
   generateToken,
   normalizeSecret,
-  remainingPercent,
   remainingSeconds,
   timeCounter,
   validateSecret
@@ -43,7 +42,6 @@ const tokenPanel = requireElement<HTMLElement>("#tokenPanel");
 const tokenValue = requireElement<HTMLButtonElement>("#tokenValue");
 const timerPanel = requireElement<HTMLElement>("#timerPanel");
 const remainingSecondsEl = requireElement<HTMLElement>("#remainingSeconds");
-const timerFill = requireElement<HTMLElement>("#timerFill");
 const qrPanel = requireElement<HTMLElement>("#qrPanel");
 const qrCanvas = requireElement<HTMLCanvasElement>("#qrCanvas");
 const closeQrButton = requireElement<HTMLButtonElement>("#closeQr");
@@ -134,8 +132,8 @@ function setSavedSecrets(items: SavedSecret[]): void {
 
 function createSavedId(secret: string): string {
   const suffix =
-    typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
+    typeof globalThis.crypto?.randomUUID === "function"
+      ? globalThis.crypto.randomUUID()
       : `${Date.now()}-${Math.round(Math.random() * 100000)}`;
   return `${normalizeSecret(secret)}-${suffix}`;
 }
@@ -221,7 +219,6 @@ function updateTimer(): void {
   const timestamp = Date.now();
   const counter = timeCounter(config, timestamp);
   remainingSecondsEl.textContent = String(remainingSeconds(config, timestamp));
-  timerFill.style.width = `${remainingPercent(config, timestamp)}%`;
 
   if (counter === activeCounter && activeToken) {
     return;

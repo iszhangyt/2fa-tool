@@ -165,7 +165,3 @@ export function remainingSeconds(config: TotpConfig, timestamp = Date.now()): nu
 export function timeCounter(config: TotpConfig, timestamp = Date.now()): number {
   return Math.floor(Math.floor(timestamp / 1000) / config.period);
 }
-
-export function remainingPercent(config: TotpConfig, timestamp = Date.now()): number {
-  return (remainingSeconds(config, timestamp) / config.period) * 100;
-}

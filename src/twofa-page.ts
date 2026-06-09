@@ -2,7 +2,6 @@ import { parseConfigFromSearch } from "./shared/config";
 import {
   TotpInputError,
   generateToken,
-  remainingPercent,
   remainingSeconds,
   timeCounter,
   validateSecret
@@ -13,7 +12,6 @@ const tokenBox = requireElement<HTMLButtonElement>("#singleTokenBox");
 const tokenValue = requireElement<HTMLElement>("#singleTokenValue");
 const timerBox = requireElement<HTMLElement>("#singleTimerBox");
 const remainingEl = requireElement<HTMLElement>("#singleRemaining");
-const timerFill = requireElement<HTMLElement>("#singleTimerFill");
 const hint = requireElement<HTMLElement>("#singleHint");
 const help = requireElement<HTMLElement>("#singleHelp");
 
@@ -33,7 +31,6 @@ async function render(): Promise<void> {
   const timestamp = Date.now();
   const counter = timeCounter(config, timestamp);
   remainingEl.textContent = String(remainingSeconds(config, timestamp));
-  timerFill.style.width = `${remainingPercent(config, timestamp)}%`;
 
   if (counter === tokenCounter && token) {
     return;
