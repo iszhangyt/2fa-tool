@@ -68,6 +68,8 @@ npm run deploy
 
 - `assets.directory = "./dist"`
 - `assets.binding = "ASSETS"`
+- `assets.html_handling = "none"`
+- `assets.run_worker_first = true`
 - `/2fa` 和 `/2fa/*` 由 Worker 返回独立验证码页面
 
 ## URL 示例
