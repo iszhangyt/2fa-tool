@@ -43,7 +43,8 @@ const tokenValue = requireElement<HTMLButtonElement>("#tokenValue");
 const timerPanel = requireElement<HTMLElement>("#timerPanel");
 const remainingSecondsEl = requireElement<HTMLElement>("#remainingSeconds");
 const qrPanel = requireElement<HTMLElement>("#qrPanel");
-const qrCanvas = requireElement<HTMLCanvasElement>("#qrCanvas");
+const qrMount = requireElement<HTMLElement>("#qrMount");
+const qrCanvas = createQrCanvas(qrMount);
 const closeQrButton = requireElement<HTMLButtonElement>("#closeQr");
 const savedList = requireElement<HTMLElement>("#savedList");
 const clearSavedButton = requireElement<HTMLButtonElement>("#clearSaved");
@@ -68,6 +69,37 @@ let qrCodeModulePromise: Promise<typeof import("qrcode")> | null = null;
 async function loadQrCodeModule(): Promise<typeof import("qrcode")> {
   qrCodeModulePromise ??= import("qrcode");
   return qrCodeModulePromise;
+}
+
+function createQrCanvas(mount: HTMLElement): HTMLCanvasElement {
+  const root = mount.attachShadow({ mode: "closed" });
+  const style = document.createElement("style");
+  const canvas = document.createElement("canvas");
+
+  style.textContent = `
+    :host {
+      display: block;
+    }
+
+    canvas {
+      display: block;
+      width: 210px;
+      height: 210px;
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 0 2px 12px rgba(12, 28, 48, 0.1);
+    }
+  `;
+  canvas.width = 210;
+  canvas.height = 210;
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.setAttribute("data-1p-ignore", "");
+  canvas.setAttribute("data-op-ignore", "");
+  canvas.setAttribute("data-lpignore", "true");
+  canvas.setAttribute("data-bwignore", "true");
+  root.append(style, canvas);
+
+  return canvas;
 }
 
 function readConfigFromForm(): TotpConfig {
@@ -330,7 +362,12 @@ async function drawQrCode(showStatus = true): Promise<void> {
   const uri = createOtpAuthUri(activeSecret, activeConfig);
   const QRCode = await loadQrCodeModule();
 
-  await QRCode.toCanvas(qrCanvas, uri, {
+  if (renderVersion !== qrRenderVersion) {
+    return;
+  }
+
+  const nextCanvas = document.createElement("canvas");
+  await QRCode.toCanvas(nextCanvas, uri, {
     margin: 1,
     width: 210,
     color: {
@@ -343,6 +380,9 @@ async function drawQrCode(showStatus = true): Promise<void> {
     return;
   }
 
+  qrCanvas.width = nextCanvas.width;
+  qrCanvas.height = nextCanvas.height;
+  qrCanvas.getContext("2d")?.drawImage(nextCanvas, 0, 0);
   qrPanel.hidden = false;
   if (showStatus) {
     setStatus("二维码已生成", "ok");

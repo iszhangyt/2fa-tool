@@ -1,6 +1,8 @@
 import type { TotpAlgorithm, TotpConfig } from "./config";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const DEFAULT_QR_ISSUER = "2FA 验证工具";
+const DEFAULT_QR_LABEL = "account";
 
 export class TotpInputError extends Error {
   constructor(message: string) {
@@ -84,6 +86,10 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
+function labelPart(value: string, fallback: string): string {
+  return (value.trim() || fallback).replace(/:/g, " ");
+}
+
 async function hmac(
   secretBytes: Uint8Array,
   counterBytes: Uint8Array,
@@ -135,23 +141,17 @@ export async function generateToken(
 
 export function createOtpAuthUri(secret: string, config: TotpConfig): string {
   const normalizedSecret = validateSecret(secret);
-  const issuer = config.issuer.trim();
-  const label = config.label.trim();
+  const issuer = labelPart(config.issuer, DEFAULT_QR_ISSUER);
+  const label = labelPart(config.label, DEFAULT_QR_LABEL);
   const encode = encodeURIComponent;
-  const pathLabel =
-    issuer && label
-      ? `${encode(issuer)}:${encode(label)}`
-      : encode(label || issuer);
+  const pathLabel = `${encode(issuer)}:${encode(label)}`;
   const params = [
     `secret=${encode(normalizedSecret)}`,
+    `issuer=${encode(issuer)}`,
     `algorithm=${encode(config.algorithm)}`,
     `digits=${encode(String(config.digits))}`,
     `period=${encode(String(config.period))}`
   ];
-
-  if (issuer) {
-    params.push(`issuer=${encode(issuer)}`);
-  }
 
   return `otpauth://totp/${pathLabel}?${params.join("&")}`;
 }

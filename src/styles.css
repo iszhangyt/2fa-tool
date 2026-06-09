@@ -341,6 +341,22 @@ button {
   font-weight: 800;
   letter-spacing: 0;
   text-align: center;
+  transition:
+    color 150ms ease,
+    text-shadow 150ms ease,
+    transform 150ms ease;
+}
+
+.token-value:hover,
+.token-value:focus-visible {
+  color: #153aa9;
+  text-shadow: 0 6px 18px rgba(31, 66, 179, 0.16);
+  transform: translateY(-1px);
+}
+
+.token-value:focus-visible {
+  outline: 3px solid rgba(30, 136, 229, 0.22);
+  outline-offset: 4px;
 }
 
 .copy-hint {
@@ -404,14 +420,11 @@ button {
   color: #009688;
 }
 
-#qrCanvas {
+.qr-mount {
   display: block;
   width: 210px;
   height: 210px;
   margin: 0 auto;
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 2px 12px rgba(12, 28, 48, 0.1);
 }
 
 .qr-panel p {
@@ -757,6 +770,22 @@ footer {
   background: #eef9ff;
   color: #1f42b3;
   text-align: center;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
+}
+
+.single-token-box:hover,
+.single-token-box:focus-visible {
+  border-color: #7ccfff;
+  box-shadow: 0 10px 26px rgba(30, 136, 229, 0.12);
+  transform: translateY(-2px);
+}
+
+.single-token-box:focus-visible {
+  outline: 3px solid rgba(30, 136, 229, 0.22);
+  outline-offset: 4px;
 }
 
 .single-token-box span {

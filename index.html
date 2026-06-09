@@ -40,6 +40,11 @@
               id="secretInput"
               type="text"
               autocomplete="off"
+              data-1p-ignore
+              data-op-ignore
+              data-lpignore="true"
+              data-bwignore="true"
+              data-form-type="other"
               spellcheck="false"
               placeholder="例如：JBSWY3DPEHPK3PXP"
             />
@@ -81,15 +86,47 @@
             </label>
             <label>
               <span>周期秒数</span>
-              <input id="periodInput" type="text" inputmode="numeric" pattern="[0-9]*" value="30" />
+              <input
+                id="periodInput"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                value="30"
+                autocomplete="off"
+                data-1p-ignore
+                data-op-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                data-form-type="other"
+              />
             </label>
             <label>
               <span>发行方</span>
-              <input id="issuerInput" type="text" placeholder="2FA 验证工具" />
+              <input
+                id="issuerInput"
+                type="text"
+                placeholder="2FA 验证工具"
+                autocomplete="off"
+                data-1p-ignore
+                data-op-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                data-form-type="other"
+              />
             </label>
             <label>
               <span>账号名</span>
-              <input id="labelInput" type="text" placeholder="user@example.com" />
+              <input
+                id="labelInput"
+                type="text"
+                placeholder="user@example.com"
+                autocomplete="off"
+                data-1p-ignore
+                data-op-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                data-form-type="other"
+              />
             </label>
           </div>
         </details>
@@ -108,14 +145,31 @@
           </div>
         </section>
 
-        <section class="qr-panel" id="qrPanel" hidden>
+        <section
+          class="qr-panel"
+          id="qrPanel"
+          data-1p-ignore
+          data-op-ignore
+          data-lpignore="true"
+          data-bwignore="true"
+          hidden
+        >
           <button class="icon-button qr-close" id="closeQr" type="button" aria-label="关闭二维码" title="关闭二维码">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="m8 8 8 8M16 8l-8 8" />
             </svg>
           </button>
           <h2>扫描二维码添加到验证器</h2>
-          <canvas id="qrCanvas" width="210" height="210" aria-label="2FA 二维码"></canvas>
+          <div
+            class="qr-mount"
+            id="qrMount"
+            role="img"
+            aria-label="2FA 二维码"
+            data-1p-ignore
+            data-op-ignore
+            data-lpignore="true"
+            data-bwignore="true"
+          ></div>
           <p>使用 Google Authenticator 或其他验证器 APP 扫描</p>
         </section>
 
@@ -169,7 +223,17 @@
         </p>
         <label class="dialog-field">
           <span>账号名</span>
-          <input id="saveLabelInput" type="text" placeholder="例如：邮箱、网站或账号备注" />
+          <input
+            id="saveLabelInput"
+            type="text"
+            placeholder="例如：邮箱、网站或账号备注"
+            autocomplete="off"
+            data-1p-ignore
+            data-op-ignore
+            data-lpignore="true"
+            data-bwignore="true"
+            data-form-type="other"
+          />
         </label>
         <div class="dialog-actions">
           <button class="dialog-cancel" id="cancelSave" type="button">取消</button>
