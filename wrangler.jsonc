@@ -1,0 +1,10 @@
+{
+  "name": "2fa-tool",
+  "compatibility_date": "2026-06-09",
+  "main": "src/worker.ts",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/2fa", "/2fa/*"]
+  }
+}

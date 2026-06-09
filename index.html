@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="本地计算的一次性 2FA 双因素认证码生成工具"
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <title>2FA 验证工具</title>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="52" height="52" viewBox="0 0 1024 1024" role="img">
+            <path
+              d="M168 83.2L438.4 8c46.4-11.2 97.6-11.2 148.8 0l270.4 75.2c51.2 11.2 86.4 57.6 86.4 108.8v315.2c0 206.4-126.4 395.2-321.6 470.4L512 1024l-108.8-46.4C208 904 81.6 713.6 81.6 507.2V192c0-51.2 35.2-97.6 86.4-108.8zM512 937.6l80-33.6c161.6-62.4 270.4-220.8 270.4-395.2V192c0-12.8-8-27.2-24-30.4-1.6 0-3.2 0-3.2-1.6L568 86.4C547.2 81.6 528 80 510.4 80s-35.2 1.6-52.8 6.4L188.8 160c-1.6 0-3.2 0-3.2 1.6-16 3.2-24 17.6-24 30.4v315.2c0 174.4 108.8 334.4 270.4 395.2 1.6 0 1.6 0 3.2 1.6l76.8 33.6z"
+              fill="#0088FF"
+            />
+            <path
+              d="M664 531.2c16-16 43.2-16 59.2 0s16 43.2 0 59.2l-136 136c-16 16-43.2 16-59.2 0s-16-43.2 0-59.2l136-136z m-54.4-174.4c16-16 43.2-16 59.2 0s16 43.2 0 59.2L419.2 667.2c-16 16-43.2 16-59.2 0s-16-43.2 0-59.2l249.6-251.2z m-174.4-60.8c16-16 43.2-16 59.2 0s16 43.2 0 59.2l-136 131.2c-16 16-43.2 16-59.2 0s-16-43.2 0-59.2l136-131.2z"
+              fill="#8BD5FF"
+            />
+          </svg>
+        </div>
+        <div>
+          <h1>2FA 验证工具</h1>
+          <p>双因素认证码生成器</p>
+        </div>
+      </header>
+
+      <section class="tool-card" aria-label="2FA 验证码生成器">
+        <div class="field-block">
+          <label for="secretInput">输入您的 2FA 密钥</label>
+          <div class="input-shell">
+            <input
+              id="secretInput"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="例如：JBSWY3DPEHPK3PXP"
+            />
+            <button class="icon-button input-clear" id="clearSecret" type="button" aria-label="清空密钥" title="清空密钥">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m8 8 8 8M16 8l-8 8" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <button class="primary-action blue" id="generateCode" type="button">生成验证码</button>
+          <button class="primary-action cyan" id="generateQr" type="button">生成二维码</button>
+          <button class="primary-action green" id="saveSecret" type="button">保存密钥</button>
+        </div>
+
+        <details class="advanced-panel" id="advancedPanel">
+          <summary>
+            <span>高级设置</span>
+            <strong id="advancedSummary">SHA1 · 6 位 · 30 秒</strong>
+          </summary>
+          <div class="advanced-grid">
+            <label>
+              <span>算法</span>
+              <select id="algorithmInput">
+                <option value="SHA1">SHA1</option>
+                <option value="SHA256">SHA256</option>
+                <option value="SHA512">SHA512</option>
+              </select>
+            </label>
+            <label>
+              <span>验证码位数</span>
+              <select id="digitsInput">
+                <option value="6">6 位</option>
+                <option value="7">7 位</option>
+                <option value="8">8 位</option>
+              </select>
+            </label>
+            <label>
+              <span>周期秒数</span>
+              <input id="periodInput" type="text" inputmode="numeric" pattern="[0-9]*" value="30" />
+            </label>
+            <label>
+              <span>发行方</span>
+              <input id="issuerInput" type="text" placeholder="2FA 验证工具" />
+            </label>
+            <label>
+              <span>账号名</span>
+              <input id="labelInput" type="text" placeholder="user@example.com" />
+            </label>
+          </div>
+        </details>
+
+        <p class="status-line" id="statusLine" role="status" hidden></p>
+
+        <section class="token-panel" id="tokenPanel" hidden>
+          <p class="panel-title">当前验证码</p>
+          <button class="token-value" id="tokenValue" type="button" aria-label="复制当前验证码">------</button>
+          <p class="copy-hint" id="copyHint">点击验证码可复制</p>
+        </section>
+
+        <section class="timer-panel" id="timerPanel" hidden>
+          <div class="timer-head">
+            <span>剩余时间</span>
+            <strong><span id="remainingSeconds">30</span> 秒</strong>
+          </div>
+          <div class="timer-track" aria-hidden="true">
+            <div class="timer-fill" id="timerFill"></div>
+          </div>
+        </section>
+
+        <section class="qr-panel" id="qrPanel" hidden>
+          <button class="icon-button qr-close" id="closeQr" type="button" aria-label="关闭二维码" title="关闭二维码">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m8 8 8 8M16 8l-8 8" />
+            </svg>
+          </button>
+          <h2>扫描二维码添加到验证器</h2>
+          <canvas id="qrCanvas" width="210" height="210" aria-label="2FA 二维码"></canvas>
+          <p>使用 Google Authenticator 或其他验证器 APP 扫描</p>
+        </section>
+
+        <div class="saved-head">
+          <h2>已保存的密钥</h2>
+          <button class="danger-button" id="clearSaved" type="button">清空全部</button>
+        </div>
+        <div class="saved-list" id="savedList"></div>
+      </section>
+
+      <section class="info-grid" aria-label="说明信息">
+        <article class="info-card">
+          <h2>快速开始</h2>
+          <button class="demo-callout" id="useDemo" type="button">
+            <span>演示密钥：</span>
+            <strong>JBSWY3DPEHPK3PXP</strong>
+            <em>点击使用</em>
+          </button>
+        </article>
+
+        <article class="info-card">
+          <h2>使用说明</h2>
+          <ul class="check-list">
+            <li>输入密钥后点击“生成验证码”，点击验证码即可复制</li>
+            <li>验证码每 30 秒自动刷新，请在倒计时结束前使用</li>
+            <li>可以保存常用密钥，下次直接点击使用</li>
+            <li>支持生成二维码，用于手机验证器 APP 扫描</li>
+            <li>支持 URL 参数：<code>/2fa/YOUR_SECRET</code></li>
+          </ul>
+        </article>
+
+        <article class="info-card safety-card">
+          <h2>安全提示</h2>
+          <ul class="warn-list">
+            <li>所有计算在本地完成，密钥不会上传到服务器</li>
+            <li>请勿在公共场合暴露您的 2FA 密钥</li>
+            <li>建议使用 HTTPS 访问以确保安全</li>
+            <li>保存的密钥存储在浏览器本地，清除缓存会丢失</li>
+          </ul>
+        </article>
+      </section>
+
+      <footer>2FA 验证工具</footer>
+    </main>
+
+    <dialog class="save-dialog" id="saveDialog">
+      <form id="saveForm">
+        <h2>保存密钥</h2>
+        <p class="dialog-copy">
+          可以为这个密钥填写账号名，留空则在列表中显示密钥。数据只保存在当前浏览器本地，不会上传到服务器；清除浏览器缓存或本地存储后无法恢复。
+        </p>
+        <label class="dialog-field">
+          <span>账号名</span>
+          <input id="saveLabelInput" type="text" placeholder="例如：邮箱、网站或账号备注" />
+        </label>
+        <div class="dialog-actions">
+          <button class="dialog-cancel" id="cancelSave" type="button">取消</button>
+          <button class="dialog-confirm" type="submit">保存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
