@@ -1,0 +1,1 @@
+export const AUTO_REFRESH_DURATION_MS = 300_000;

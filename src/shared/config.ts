@@ -69,17 +69,10 @@ export function normalizeConfig(value: RawTotpConfig = {}): TotpConfig {
   };
 }
 
-export function parseConfigFromSearch(search: URLSearchParams): TotpConfig {
-  return normalizeConfig({
-    algorithm: search.get("algorithm") ?? undefined,
-    digits: search.get("digits") ?? undefined,
-    period: search.get("period") ?? undefined,
-    issuer: search.get("issuer") ?? undefined,
-    label: search.get("label") ?? undefined
-  });
-}
-
-export function configToQuery(config: TotpConfig, includeDefaults = false): string {
+export function configToDirectQuery(
+  config: TotpConfig,
+  includeDefaults = false
+): string {
   const normalized = normalizeConfig(config);
   const params = new URLSearchParams();
 
@@ -92,13 +85,6 @@ export function configToQuery(config: TotpConfig, includeDefaults = false): stri
   if (includeDefaults || normalized.period !== DEFAULT_CONFIG.period) {
     params.set("period", String(normalized.period));
   }
-  if (includeDefaults || normalized.issuer !== DEFAULT_CONFIG.issuer) {
-    params.set("issuer", normalized.issuer);
-  }
-  if (includeDefaults || normalized.label !== DEFAULT_CONFIG.label) {
-    params.set("label", normalized.label);
-  }
-
   const query = params.toString();
   return query ? `?${query}` : "";
 }

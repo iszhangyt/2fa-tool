@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "test": "node --experimental-strip-types --test tests/totp.test.mjs tests/worker.test.mjs tests/client-boundary.test.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "npm run build && wrangler dev --ip 0.0.0.0",
     "deploy": "npm run build && wrangler deploy"

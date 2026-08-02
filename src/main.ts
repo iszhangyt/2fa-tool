@@ -1,20 +1,20 @@
 import {
   DEFAULT_CONFIG,
   configSummary,
-  configToQuery,
+  configToDirectQuery,
   normalizeConfig,
   type TotpConfig
 } from "./shared/config";
 import {
   TotpInputError,
   createOtpAuthUri,
-  generateToken,
   normalizeSecret,
-  remainingSeconds,
-  timeCounter,
-  validateSecret
+  validateSecret,
+  type TotpPeriod,
+  type TotpSnapshot
 } from "./shared/totp";
 import { copyText, formatToken, requireElement, showToast } from "./shared/ui";
+import { AUTO_REFRESH_DURATION_MS } from "./shared/refresh";
 
 interface SavedSecret {
   id: string;
@@ -42,6 +42,8 @@ const tokenPanel = requireElement<HTMLElement>("#tokenPanel");
 const tokenValue = requireElement<HTMLButtonElement>("#tokenValue");
 const timerPanel = requireElement<HTMLElement>("#timerPanel");
 const remainingSecondsEl = requireElement<HTMLElement>("#remainingSeconds");
+const refreshPausedMessage = requireElement<HTMLElement>("#refreshPausedMessage");
+const resumeRefreshButton = requireElement<HTMLButtonElement>("#resumeRefresh");
 const qrPanel = requireElement<HTMLElement>("#qrPanel");
 const qrMount = requireElement<HTMLElement>("#qrMount");
 const qrCanvas = createQrCanvas(qrMount);
@@ -57,17 +59,42 @@ const cancelSaveButton = requireElement<HTMLButtonElement>("#cancelSave");
 let activeSecret = "";
 let activeConfig = DEFAULT_CONFIG;
 let activeToken = "";
-let activeCounter = -1;
+let activeCurrent: TotpPeriod | null = null;
+let activeNext: TotpPeriod | null = null;
+let serverTimeAnchor = 0;
+let performanceAnchor = 0;
 let ticker = 0;
 let codeAutoRefreshEnabled = false;
 let qrAutoRefreshEnabled = false;
 let refreshTimer = 0;
+let retryTimer = 0;
+let retryIndex = 0;
+let refreshRequestedForExpiry = 0;
+let autoRefreshActive = false;
+let autoRefreshDeadline = 0;
+let pageRecoveryRequired = false;
+let pageRecoveryInFlight = false;
+let lastLifecycleHeartbeat = performance.now();
 let qrRenderVersion = 0;
 let generationVersion = 0;
+let snapshotAbortController: AbortController | null = null;
 let qrCodeModulePromise: Promise<typeof import("qrcode")> | null = null;
 
+const RETRY_DELAYS = [1000, 2000, 4000, 10000];
+const SUSPENSION_GAP_MS = 5_000;
+
+class TotpServiceError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TotpServiceError";
+  }
+}
+
 async function loadQrCodeModule(): Promise<typeof import("qrcode")> {
-  qrCodeModulePromise ??= import("qrcode");
+  qrCodeModulePromise ??= import("qrcode").catch((error: unknown) => {
+    qrCodeModulePromise = null;
+    throw error;
+  });
   return qrCodeModulePromise;
 }
 
@@ -134,12 +161,11 @@ function clearStatus(): void {
 }
 
 function getSavedSecrets(): SavedSecret[] {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) {
-    return [];
-  }
-
   try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return [];
+    }
     const parsed = JSON.parse(raw) as SavedSecret[];
     if (!Array.isArray(parsed)) {
       return [];
@@ -148,7 +174,10 @@ function getSavedSecrets(): SavedSecret[] {
     return parsed
       .filter((item) => typeof item?.secret === "string")
       .map((item) => ({
-        id: typeof item.id === "string" ? item.id : createSavedId(item.secret),
+        id:
+          typeof item.id === "string" && item.id
+            ? item.id
+            : `legacy-${normalizeSecret(item.secret)}`,
         secret: normalizeSecret(item.secret),
         config: normalizeConfig(item.config),
         updatedAt: Number(item.updatedAt) || Date.now()
@@ -158,8 +187,13 @@ function getSavedSecrets(): SavedSecret[] {
   }
 }
 
-function setSavedSecrets(items: SavedSecret[]): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+function setSavedSecrets(items: SavedSecret[]): boolean {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function createSavedId(secret: string): string {
@@ -179,7 +213,7 @@ function maskSecret(secret: string): string {
 }
 
 function buildTwoFaPath(secret: string, config: TotpConfig): string {
-  return `/2fa/${encodeURIComponent(normalizeSecret(secret))}${configToQuery(config)}`;
+  return `/2fa/${encodeURIComponent(normalizeSecret(secret))}${configToDirectQuery(config)}`;
 }
 
 function renderSavedSecrets(): void {
@@ -231,7 +265,10 @@ function renderSavedSecrets(): void {
     deleteButton.className = "saved-delete";
     deleteButton.textContent = "删除";
     deleteButton.addEventListener("click", () => {
-      setSavedSecrets(getSavedSecrets().filter((saved) => saved.id !== item.id));
+      if (!setSavedSecrets(getSavedSecrets().filter((saved) => saved.id !== item.id))) {
+        setStatus("当前浏览器禁止本地存储，无法删除保存项", "error");
+        return;
+      }
       renderSavedSecrets();
       showToast("已删除保存项");
     });
@@ -241,51 +278,135 @@ function renderSavedSecrets(): void {
   }
 }
 
+function estimatedServerNow(): number {
+  return serverTimeAnchor + (performance.now() - performanceAnchor);
+}
+
+function renderActivePeriod(period: TotpPeriod): void {
+  activeCurrent = period;
+  activeToken = period.token;
+  const formatted = formatToken(period.token);
+  if (tokenValue.textContent !== formatted) {
+    tokenValue.textContent = formatted;
+  }
+}
+
+function setRefreshPausedControls(paused: boolean): void {
+  refreshPausedMessage.hidden = !paused;
+  resumeRefreshButton.hidden = !paused;
+  resumeRefreshButton.disabled = false;
+}
+
+function beginAutoRefreshSession(): void {
+  autoRefreshActive = true;
+  autoRefreshDeadline = estimatedServerNow() + AUTO_REFRESH_DURATION_MS;
+  pageRecoveryRequired = false;
+  lastLifecycleHeartbeat = performance.now();
+  setRefreshPausedControls(false);
+}
+
+function clearAutoRefreshSession(): void {
+  autoRefreshActive = false;
+  autoRefreshDeadline = 0;
+  setRefreshPausedControls(false);
+  window.clearTimeout(retryTimer);
+  retryTimer = 0;
+  retryIndex = 0;
+  refreshRequestedForExpiry = 0;
+  pageRecoveryRequired = false;
+  pageRecoveryInFlight = false;
+  lastLifecycleHeartbeat = performance.now();
+}
+
+function pauseAutoRefreshSession(): void {
+  if (!autoRefreshActive) {
+    return;
+  }
+
+  autoRefreshActive = false;
+  autoRefreshDeadline = 0;
+  window.clearTimeout(retryTimer);
+  retryTimer = 0;
+  retryIndex = 0;
+  refreshRequestedForExpiry = 0;
+  snapshotAbortController?.abort();
+  snapshotAbortController = null;
+  generationVersion++;
+  setRefreshPausedControls(true);
+}
+
+function requestRefreshOncePerPeriod(): void {
+  if (
+    !autoRefreshActive ||
+    !activeCurrent ||
+    refreshRequestedForExpiry === activeCurrent.expiresAt
+  ) {
+    return;
+  }
+  refreshRequestedForExpiry = activeCurrent.expiresAt;
+  void refreshActiveSnapshot();
+}
+
+function recordLifecycleHeartbeat(): void {
+  const now = performance.now();
+  if (now - lastLifecycleHeartbeat >= SUSPENSION_GAP_MS) {
+    pageRecoveryRequired = true;
+  }
+  lastLifecycleHeartbeat = now;
+}
+
 function updateTimer(): void {
-  if (!activeSecret) {
+  recordLifecycleHeartbeat();
+  if (!activeSecret || !activeCurrent) {
     return;
   }
 
-  const secret = activeSecret;
-  const config = activeConfig;
-  const timestamp = Date.now();
-  const counter = timeCounter(config, timestamp);
-  remainingSecondsEl.textContent = String(remainingSeconds(config, timestamp));
-
-  if (counter === activeCounter && activeToken) {
+  if (!document.hidden && pageRecoveryRequired) {
+    void recoverAfterPageFreeze();
+    return;
+  }
+  if (pageRecoveryInFlight) {
     return;
   }
 
-  void generateToken(secret, config, timestamp)
-    .then((nextToken) => {
-      if (
-        secret !== activeSecret ||
-        config !== activeConfig ||
-        counter !== timeCounter(config)
-      ) {
-        return;
-      }
+  const now = estimatedServerNow();
+  if (autoRefreshActive && now >= autoRefreshDeadline) {
+    pauseAutoRefreshSession();
+  }
 
-      activeCounter = counter;
-      if (nextToken !== activeToken) {
-        activeToken = nextToken;
-        tokenValue.textContent = formatToken(nextToken);
+  if (now >= activeCurrent.expiresAt) {
+    if (autoRefreshActive && activeNext && now < activeNext.expiresAt) {
+      const prepared = activeNext;
+      activeNext = null;
+      renderActivePeriod(prepared);
+      requestRefreshOncePerPeriod();
+    } else if (autoRefreshActive) {
+      if (activeToken) {
+        activeToken = "";
+        tokenValue.textContent = "------";
+        setStatus("验证码已过期，正在重新连接服务端", "error");
       }
-    })
-    .catch((error) => {
-      if (secret !== activeSecret || config !== activeConfig) {
-        return;
-      }
-
+      requestRefreshOncePerPeriod();
+    } else {
+      activeToken = "";
+      tokenValue.textContent = "------";
+      remainingSecondsEl.textContent = "0";
       stopTicker();
-      showError(error);
-    });
+      return;
+    }
+  }
+
+  const remaining = Math.max(
+    0,
+    Math.ceil((activeCurrent.expiresAt - estimatedServerNow()) / 1000)
+  );
+  remainingSecondsEl.textContent = String(remaining);
 }
 
 function startTicker(): void {
   stopTicker();
   updateTimer();
-  ticker = window.setInterval(updateTimer, 500);
+  ticker = window.setInterval(updateTimer, 250);
 }
 
 function stopTicker(): void {
@@ -297,9 +418,9 @@ function stopTicker(): void {
 
 function showError(error: unknown): void {
   const message =
-    error instanceof TotpInputError
+    error instanceof TotpInputError || error instanceof TotpServiceError
       ? error.message
-      : "生成失败，请检查密钥和高级设置";
+      : "服务暂时不可用，请检查网络后重试";
   setStatus(message, "error");
 }
 
@@ -312,80 +433,301 @@ async function copyActiveToken(): Promise<void> {
   showToast(copied ? "验证码已复制" : "复制失败，请手动复制");
 }
 
-async function generateCurrentCode(): Promise<boolean> {
-  clearStatus();
+function isTotpPeriod(value: unknown): value is TotpPeriod {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const period = value as Partial<TotpPeriod>;
+  return (
+    typeof period.token === "string" &&
+    Number.isFinite(period.validFrom) &&
+    Number.isFinite(period.expiresAt)
+  );
+}
+
+function isTotpSnapshot(value: unknown): value is TotpSnapshot {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const snapshot = value as Partial<TotpSnapshot>;
+  return (
+    Number.isFinite(snapshot.serverTime) &&
+    isTotpPeriod(snapshot.current) &&
+    isTotpPeriod(snapshot.next)
+  );
+}
+
+async function fetchTotpSnapshot(
+  secret: string,
+  config: TotpConfig,
+  signal: AbortSignal
+): Promise<{ snapshot: TotpSnapshot; requestEnded: number; halfRoundTrip: number }> {
+  const requestStarted = performance.now();
+  const response = await fetch("/api/totp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    cache: "no-store",
+    credentials: "same-origin",
+    referrerPolicy: "no-referrer",
+    signal,
+    body: JSON.stringify({
+      secret,
+      algorithm: config.algorithm,
+      digits: config.digits,
+      period: config.period
+    })
+  });
+  const body = (await response.json().catch(() => null)) as
+    | TotpSnapshot
+    | { error?: { message?: string } }
+    | null;
+
+  if (!response.ok || !isTotpSnapshot(body)) {
+    const message =
+      body && "error" in body && body.error?.message
+        ? body.error.message
+        : "验证码服务请求失败";
+    throw new TotpServiceError(message);
+  }
+
+  const requestEnded = performance.now();
+  return {
+    snapshot: body,
+    requestEnded,
+    halfRoundTrip: Math.max(0, requestEnded - requestStarted) / 2
+  };
+}
+
+function adoptSnapshot(
+  secret: string,
+  config: TotpConfig,
+  snapshot: TotpSnapshot,
+  requestEnded: number,
+  halfRoundTrip: number,
+  startNewSession: boolean
+): void {
+  activeSecret = secret;
+  activeConfig = config;
+  activeCurrent = snapshot.current;
+  activeNext = snapshot.next;
+  performanceAnchor = requestEnded;
+  serverTimeAnchor = snapshot.serverTime + halfRoundTrip;
+
+  const now = estimatedServerNow();
+  if (now >= activeCurrent.expiresAt && now < activeNext.expiresAt) {
+    activeCurrent = activeNext;
+    activeNext = null;
+  }
+
+  renderActivePeriod(activeCurrent);
+  tokenPanel.hidden = false;
+  timerPanel.hidden = false;
+  refreshRequestedForExpiry = 0;
+  if (startNewSession) {
+    beginAutoRefreshSession();
+  }
+  retryIndex = 0;
+  if (retryTimer) {
+    window.clearTimeout(retryTimer);
+    retryTimer = 0;
+  }
+  if (statusLine.dataset.kind === "error") {
+    clearStatus();
+  }
+  startTicker();
+}
+
+function scheduleServerRetry(): void {
+  if (!autoRefreshActive || retryTimer || !activeSecret) {
+    return;
+  }
+  const delay = RETRY_DELAYS[Math.min(retryIndex, RETRY_DELAYS.length - 1)];
+  retryIndex += 1;
+  retryTimer = window.setTimeout(() => {
+    retryTimer = 0;
+    void refreshActiveSnapshot();
+  }, delay);
+}
+
+async function requestAndApplySnapshot(
+  secret: string,
+  config: TotpConfig,
+  preserveExisting: boolean,
+  startNewSession = false
+): Promise<boolean> {
+  if (
+    preserveExisting &&
+    (snapshotAbortController || (!autoRefreshActive && !startNewSession))
+  ) {
+    return false;
+  }
+
+  snapshotAbortController?.abort();
+  const controller = new AbortController();
+  snapshotAbortController = controller;
   const version = ++generationVersion;
 
   try {
-    const config = readConfigFromForm();
-    const secret = validateSecret(secretInput.value);
-    const timestamp = Date.now();
-    const token = await generateToken(secret, config, timestamp);
+    const result = await fetchTotpSnapshot(secret, config, controller.signal);
 
     if (version !== generationVersion) {
       return false;
     }
+    if (preserveExisting && !autoRefreshActive && !startNewSession) {
+      return false;
+    }
+    const responseServerNow = result.snapshot.serverTime + result.halfRoundTrip;
+    if (
+      preserveExisting &&
+      !startNewSession &&
+      autoRefreshActive &&
+      responseServerNow >= autoRefreshDeadline
+    ) {
+      performanceAnchor = result.requestEnded;
+      serverTimeAnchor = responseServerNow;
+      pauseAutoRefreshSession();
+      updateTimer();
+      return false;
+    }
+    if (responseServerNow >= result.snapshot.next.expiresAt) {
+      throw new TotpServiceError("验证码响应已过期，请重试");
+    }
 
-    activeSecret = secret;
-    activeConfig = config;
-    activeToken = token;
-    activeCounter = timeCounter(config, timestamp);
-    tokenValue.textContent = formatToken(token);
-    tokenPanel.hidden = false;
-    timerPanel.hidden = false;
-    startTicker();
-
+    adoptSnapshot(
+      secret,
+      config,
+      result.snapshot,
+      result.requestEnded,
+      result.halfRoundTrip,
+      startNewSession
+    );
     return true;
   } catch (error) {
-    if (version !== generationVersion) {
+    if (version !== generationVersion || controller.signal.aborted) {
+      return false;
+    }
+
+    showError(error);
+    if (preserveExisting && activeCurrent) {
+      if (autoRefreshActive) {
+        scheduleServerRetry();
+      }
       return false;
     }
 
     activeSecret = "";
     activeToken = "";
-    activeCounter = -1;
+    activeCurrent = null;
+    activeNext = null;
+    clearAutoRefreshSession();
     tokenPanel.hidden = true;
     timerPanel.hidden = true;
     qrPanel.hidden = true;
     stopTicker();
+    return false;
+  } finally {
+    if (snapshotAbortController === controller) {
+      snapshotAbortController = null;
+    }
+  }
+}
+
+async function generateCurrentCode(): Promise<boolean> {
+  clearStatus();
+  try {
+    const config = readConfigFromForm();
+    const secret = validateSecret(secretInput.value);
+    return requestAndApplySnapshot(secret, config, false, true);
+  } catch (error) {
     showError(error);
     return false;
   }
 }
 
-async function drawQrCode(showStatus = true): Promise<void> {
-  if (!activeSecret) {
+async function refreshActiveSnapshot(startNewSession = false): Promise<boolean> {
+  if (!activeSecret || (!autoRefreshActive && !startNewSession)) {
+    return false;
+  }
+  return requestAndApplySnapshot(
+    activeSecret,
+    activeConfig,
+    true,
+    startNewSession
+  );
+}
+
+async function recoverAfterPageFreeze(): Promise<void> {
+  if (!activeSecret || pageRecoveryInFlight) {
     return;
+  }
+
+  pageRecoveryRequired = false;
+  pageRecoveryInFlight = true;
+  const secret = activeSecret;
+  const config = activeConfig;
+
+  snapshotAbortController?.abort();
+  snapshotAbortController = null;
+  generationVersion++;
+
+  try {
+    const refreshed = await requestAndApplySnapshot(secret, config, true, true);
+    if (!refreshed && activeSecret === secret && !autoRefreshActive) {
+      setRefreshPausedControls(true);
+    }
+  } finally {
+    pageRecoveryInFlight = false;
+    lastLifecycleHeartbeat = performance.now();
+  }
+}
+
+async function drawQrCode(showStatus = true): Promise<boolean> {
+  if (!activeSecret) {
+    return false;
   }
 
   const renderVersion = ++qrRenderVersion;
-  const uri = createOtpAuthUri(activeSecret, activeConfig);
-  const QRCode = await loadQrCodeModule();
+  try {
+    const uri = createOtpAuthUri(activeSecret, activeConfig);
+    const QRCode = await loadQrCodeModule();
 
-  if (renderVersion !== qrRenderVersion) {
-    return;
-  }
-
-  const nextCanvas = document.createElement("canvas");
-  await QRCode.toCanvas(nextCanvas, uri, {
-    margin: 1,
-    width: 210,
-    color: {
-      dark: "#1d2b3a",
-      light: "#ffffff"
+    if (renderVersion !== qrRenderVersion) {
+      return false;
     }
-  });
 
-  if (renderVersion !== qrRenderVersion) {
-    return;
-  }
+    const nextCanvas = document.createElement("canvas");
+    await QRCode.toCanvas(nextCanvas, uri, {
+      margin: 1,
+      width: 210,
+      color: {
+        dark: "#1d2b3a",
+        light: "#ffffff"
+      }
+    });
 
-  qrCanvas.width = nextCanvas.width;
-  qrCanvas.height = nextCanvas.height;
-  qrCanvas.getContext("2d")?.drawImage(nextCanvas, 0, 0);
-  qrPanel.hidden = false;
-  if (showStatus) {
-    setStatus("二维码已生成", "ok");
+    if (renderVersion !== qrRenderVersion) {
+      return false;
+    }
+
+    qrCanvas.width = nextCanvas.width;
+    qrCanvas.height = nextCanvas.height;
+    const context = qrCanvas.getContext("2d");
+    if (!context) {
+      throw new Error("Canvas 2D is unavailable");
+    }
+    context.drawImage(nextCanvas, 0, 0);
+    qrPanel.hidden = false;
+    if (showStatus) {
+      setStatus("二维码已生成", "ok");
+    }
+    return true;
+  } catch {
+    if (renderVersion !== qrRenderVersion) {
+      return false;
+    }
+    qrPanel.hidden = true;
+    setStatus("二维码生成失败，请检查网络后重试", "error");
+    return false;
   }
 }
 
@@ -453,7 +795,9 @@ function persistCurrentSecret(labelOverride?: string): void {
       items.unshift(saved);
     }
 
-    setSavedSecrets(items.slice(0, 20));
+    if (!setSavedSecrets(items.slice(0, 20))) {
+      throw new TotpServiceError("当前浏览器禁止本地存储，无法保存密钥");
+    }
     renderSavedSecrets();
     setStatus("密钥已保存到本地浏览器", "ok");
   } catch (error) {
@@ -479,7 +823,7 @@ function openSaveDialog(): void {
     window.setTimeout(() => saveLabelInput.focus(), 0);
   } else {
     const fallbackLabel = window.prompt(
-      "填写账号名（可留空）。数据只保存在当前浏览器本地，清除后无法恢复。",
+      "填写账号名（可留空）。保存项只写入当前浏览器；生成验证码时密钥会发送到 Cloudflare Worker。",
       saveLabelInput.value
     );
     if (fallbackLabel !== null) {
@@ -516,17 +860,36 @@ tokenValue.addEventListener("click", () => {
   void copyActiveToken();
 });
 secretInput.addEventListener("input", () => {
+  if (activeSecret && normalizeSecret(secretInput.value) !== activeSecret) {
+    snapshotAbortController?.abort();
+    snapshotAbortController = null;
+    generationVersion++;
+    activeSecret = "";
+    activeToken = "";
+    activeCurrent = null;
+    activeNext = null;
+    clearAutoRefreshSession();
+    tokenPanel.hidden = true;
+    timerPanel.hidden = true;
+    qrPanel.hidden = true;
+    qrRenderVersion++;
+    stopTicker();
+  }
   scheduleGeneratedRefresh();
 });
 clearSecretButton.addEventListener("click", () => {
   secretInput.value = "";
+  snapshotAbortController?.abort();
+  snapshotAbortController = null;
   activeSecret = "";
   activeToken = "";
-  activeCounter = -1;
+  activeCurrent = null;
+  activeNext = null;
   generationVersion++;
   codeAutoRefreshEnabled = false;
   qrAutoRefreshEnabled = false;
   window.clearTimeout(refreshTimer);
+  clearAutoRefreshSession();
   qrRenderVersion++;
   tokenPanel.hidden = true;
   timerPanel.hidden = true;
@@ -535,13 +898,55 @@ clearSecretButton.addEventListener("click", () => {
   stopTicker();
   secretInput.focus();
 });
+resumeRefreshButton.addEventListener("click", async () => {
+  if (!activeSecret) {
+    return;
+  }
+  resumeRefreshButton.disabled = true;
+  const refreshed = await refreshActiveSnapshot(true);
+  if (!refreshed) {
+    resumeRefreshButton.disabled = false;
+    setRefreshPausedControls(true);
+  }
+});
+document.addEventListener("visibilitychange", () => {
+  recordLifecycleHeartbeat();
+  if (!activeSecret) {
+    return;
+  }
+  if (!document.hidden && pageRecoveryRequired) {
+    void recoverAfterPageFreeze();
+    return;
+  }
+  updateTimer();
+  if (!document.hidden && autoRefreshActive) {
+    void refreshActiveSnapshot();
+  }
+});
+document.addEventListener("freeze", () => {
+  pageRecoveryRequired = true;
+});
+document.addEventListener("resume", () => {
+  if (!document.hidden) {
+    void recoverAfterPageFreeze();
+  }
+});
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) {
+    pageRecoveryRequired = true;
+    void recoverAfterPageFreeze();
+  }
+});
 closeQrButton.addEventListener("click", () => {
   qrAutoRefreshEnabled = false;
   qrRenderVersion++;
   qrPanel.hidden = true;
 });
 clearSavedButton.addEventListener("click", () => {
-  setSavedSecrets([]);
+  if (!setSavedSecrets([])) {
+    setStatus("当前浏览器禁止本地存储，无法清空保存项", "error");
+    return;
+  }
   renderSavedSecrets();
   showToast("已清空保存的密钥");
 });

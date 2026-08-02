@@ -5,7 +5,20 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "html_handling": "none",
-    "run_worker_first": true
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": ["/api/*", "/2fa", "/2fa/*"]
+  },
+  "ratelimits": [
+    {
+      "name": "TOTP_RATE_LIMITER",
+      "namespace_id": "20260609",
+      "simple": {
+        "limit": 120,
+        "period": 60
+      }
+    }
+  ],
+  "observability": {
+    "enabled": false
   }
 }
