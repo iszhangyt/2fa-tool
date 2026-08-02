@@ -5,6 +5,7 @@ import test from "node:test";
 import { AUTO_REFRESH_DURATION_MS } from "../src/shared/refresh.ts";
 
 const mainSource = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+const indexSource = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const sharedTotpSource = readFileSync(
   new URL("../src/shared/totp.ts", import.meta.url),
   "utf8"
@@ -78,4 +79,11 @@ test("static pages receive the baseline security headers", () => {
   assert.match(staticHeadersSource, /Referrer-Policy: no-referrer/);
   assert.match(staticHeadersSource, /X-Content-Type-Options: nosniff/);
   assert.match(staticHeadersSource, /X-Frame-Options: DENY/);
+});
+
+test("user-facing copy describes the shared Cloudflare edge service", () => {
+  for (const source of [indexSource, mainSource, templateSource]) {
+    assert.match(source, /Cloudflare 边缘服务/);
+    assert.doesNotMatch(source, /Cloudflare Worker/);
+  }
 });

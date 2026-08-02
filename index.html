@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="由 Cloudflare Worker 服务端计算的一次性 2FA 双因素认证码生成工具"
+      content="由 Cloudflare 边缘服务计算的一次性 2FA 双因素认证码生成工具"
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/styles.css" />
@@ -212,8 +212,8 @@
         <article class="info-card safety-card">
           <h2>安全提示</h2>
           <ul class="warn-list">
-            <li>验证码由 Cloudflare Worker 临时计算，密钥不会持久化保存</li>
-            <li>生成验证码时密钥会发送到 Worker，直链中的密钥还会出现在 URL 中</li>
+            <li>验证码由 Cloudflare 边缘服务临时计算，密钥不会持久化保存</li>
+            <li>生成验证码时密钥会发送到 Cloudflare 边缘服务，直链中的密钥还会出现在 URL 中</li>
             <li>请勿在公共场合暴露您的 2FA 密钥</li>
             <li>建议使用 HTTPS 访问以确保安全</li>
             <li>保存的密钥存储在浏览器本地，清除缓存会丢失</li>
@@ -228,7 +228,7 @@
       <form id="saveForm">
         <h2>保存密钥</h2>
         <p class="dialog-copy">
-          可以为这个密钥填写账号名，留空则在列表中显示密钥。保存项只写入当前浏览器的本地存储；生成验证码时，密钥会发送到 Cloudflare Worker 临时计算。清除浏览器缓存或本地存储后，保存项无法恢复。
+          可以为这个密钥填写账号名，留空则在列表中显示密钥。保存项只写入当前浏览器的本地存储；生成验证码时，密钥会发送到 Cloudflare 边缘服务临时计算。清除浏览器缓存或本地存储后，保存项无法恢复。
         </p>
         <label class="dialog-field">
           <span>账号名</span>

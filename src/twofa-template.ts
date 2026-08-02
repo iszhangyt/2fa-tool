@@ -392,7 +392,7 @@ function validContent(snapshot: TotpSnapshot, config: TotpConfig): string {
         <p class="hint" id="singleHint" aria-live="polite">点击验证码可复制</p>
         <p class="paused-message" id="refreshPausedMessage" role="status" hidden>自动获取已停止</p>
         <button class="resume-refresh" id="resumeRefresh" type="button" hidden>继续获取</button>
-        <p class="notice">验证码由 Cloudflare Worker 临时计算，不会持久化保存密钥。</p>
+        <p class="notice">验证码由 Cloudflare 边缘服务临时计算，不会持久化保存密钥。</p>
       </section>
     </main>
     <div class="toast" id="toast" role="status" hidden></div>`;
@@ -429,7 +429,7 @@ function usageContent(): string {
             <div><dt>period</dt><dd>10 到 300 秒，默认 30</dd></div>
           </dl>
           <code>/2fa/JBSWY3DPEHPK3PXP?algorithm=SHA256&amp;digits=8&amp;period=60</code>
-          <p class="notice">密钥会发送到 Cloudflare Worker 临时计算，并可能出现在 URL 历史或平台请求日志中。</p>
+          <p class="notice">密钥会发送到 Cloudflare 边缘服务临时计算，并可能出现在 URL 历史或平台请求日志中。</p>
         </div>
       </section>
     </main>`;
@@ -460,7 +460,7 @@ export function renderTwoFaPage(options: TwoFaPageOptions): string {
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <meta name="description" content="由 Cloudflare Worker 服务端生成的 TOTP 验证码">
+    <meta name="description" content="由 Cloudflare 边缘服务生成的 TOTP 验证码">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <title>双因素认证码</title>
     <style nonce="${nonce}">${PAGE_STYLES}</style>

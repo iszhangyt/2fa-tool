@@ -823,7 +823,7 @@ function openSaveDialog(): void {
     window.setTimeout(() => saveLabelInput.focus(), 0);
   } else {
     const fallbackLabel = window.prompt(
-      "填写账号名（可留空）。保存项只写入当前浏览器；生成验证码时密钥会发送到 Cloudflare Worker。",
+      "填写账号名（可留空）。保存项只写入当前浏览器；生成验证码时密钥会发送到 Cloudflare 边缘服务。",
       saveLabelInput.value
     );
     if (fallbackLabel !== null) {

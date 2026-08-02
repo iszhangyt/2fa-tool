@@ -1,10 +1,10 @@
 # 2FA 验证工具
 
-一个部署在 Cloudflare Workers 上的在线 TOTP/2FA 验证码工具。验证码由 Worker 使用边缘节点时间临时计算，不依赖浏览器 Web Crypto 或用户电脑时间。
+一个部署在 Cloudflare Workers 上的在线 TOTP/2FA 验证码工具。独立页由 Worker 生成，`POST /api/totp` 可由 Cloudflare Snippet 在边缘直接响应；两者都使用 Cloudflare 边缘时间临时计算验证码，不依赖浏览器 Web Crypto 或用户电脑时间。
 
 ## 功能
 
-- Worker 服务端生成当前和下一周期 TOTP，支持 SHA1、SHA256、SHA512
+- Worker 和 Snippet 服务端生成当前和下一周期 TOTP，支持 SHA1、SHA256、SHA512
 - 支持 6、7、8 位验证码和 10 到 300 秒周期
 - `/2fa/YOUR_SECRET` 首个 HTML 直接包含验证码，无需等待前端计算
 - 周期切换只更新验证码和倒计时，不刷新页面
@@ -30,7 +30,7 @@ npm run dev
 npm run preview
 ```
 
-测试覆盖 RFC 6238 的 SHA1、SHA256、SHA512 官方向量，以及 API、请求体限制、服务端首屏、首次时间校准、后台恢复、安全头、跨域限制和限流响应。
+测试覆盖 RFC 6238 的 SHA1、SHA256、SHA512 官方向量，以及 Worker/Snippet API 兼容性、请求体限制、异常回退、服务端首屏、首次时间校准、后台恢复、安全头、跨域限制和限流响应。
 
 ## 构建与部署
 
@@ -49,12 +49,12 @@ npm run deploy
 
 `wrangler.jsonc` 已配置：
 
+- 关闭生产 `workers.dev` 地址和版本预览地址，后续部署不会将它们重新开启
 - Static Assets 使用 asset-first，只有 `/api/*`、`/2fa`、`/2fa/*` 优先运行 Worker
 - 首页允许浏览器缓存 1 小时并支持 1 天 `stale-while-revalidate`
 - 带 hash 的 `/assets/*` 使用一年 `immutable` 缓存
 - 动态验证码 HTML 和 API 响应使用 `private, no-store`
-- TOTP 动态路由共享每个客户端每分钟 120 次的 Rate Limiting binding
-- Workers observability 关闭，应用代码也不会记录密钥或验证码
+- `/2fa/*` 和进入 Worker 的 `/api/totp` 请求共享每个客户端每分钟 120 次的 Rate Limiting binding；Snippet 正常响应不使用该 binding
 
 建议在 Cloudflare Dashboard 确认 Brotli、HTTP/2 和 HTTP/3 已启用。
 
@@ -66,6 +66,21 @@ npm run deploy
 - https://developers.cloudflare.com/workers/runtime-apis/web-crypto/
 - https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
 - https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/
+- https://developers.cloudflare.com/rules/snippets/
+
+### Cloudflare Snippet
+
+仓库中的 [`snippets/totp_api_v1.js`](snippets/totp_api_v1.js) 是生产 Snippet 源码。它是独立模块，不依赖 Worker bindings，不记录或持久化密钥。`npm run deploy` 只部署 Worker 和静态资源，不会自动更新 Zone Snippet；修改该文件后必须先运行 `npm test`，再通过 Cloudflare Dashboard 或 API 上传到 `totp_api_v1`。
+
+生产 Snippet rule 位于承载 Cloudflare for SaaS 自定义主机名的 `kaju.pp.ua` Zone，匹配 `2fa.l.cd`、`2fa.rlera.com` 和 `totp.tz.kg`，表达式为：
+
+```text
+(http.host in {"2fa.l.cd" "2fa.rlera.com" "totp.tz.kg"} and http.request.uri.path eq "/api/totp" and http.request.method eq "POST")
+```
+
+Host、路径和方法由 Snippet rule 决定。Snippet 代码本身不维护 Host 白名单，只处理规则已经交给它的请求；其中的 Origin 校验仅用于确认 `Origin` 与当前请求 URL 同源，不能替代 Host 规则。更换域名或复用 Snippet 时必须同步修改 rule。
+
+Snippet 直接响应使用 `X-2FA-Engine: snippet-v1`。可捕获的非预期异常会最多调用一次现有 Worker，并将响应标记为 `X-2FA-Engine: worker-fallback`。直接进入 Worker、静态资源请求以及平台在执行代码前后强制终止的响应没有该诊断头。前端不依赖此响应头，只检查 HTTP 状态和响应 JSON。
 
 ## API
 
@@ -107,9 +122,9 @@ npm run deploy
 
 ## 安全说明
 
-- Worker 只在单次请求内存中使用密钥，不写入 KV、D1 或其他持久化存储
+- Worker 和 Snippet 只在单次请求内存中使用密钥，不写入 KV、D1 或其他持久化存储
 - API 请求体、密钥和验证码不会由应用代码记录
-- `/2fa/YOUR_SECRET` 会让密钥出现在 URL、浏览器历史及潜在的平台级请求日志中
-- 首页保存的密钥仅写入当前浏览器的 `localStorage`，但生成验证码时会发送到 Worker
+- `/2fa/YOUR_SECRET` 会让密钥出现在 URL、浏览器历史及 Workers Invocation Logs 等平台级请求日志中
+- 首页保存的密钥仅写入当前浏览器的 `localStorage`，但生成验证码时会发送到 Worker 或 Snippet
 - 所有动态响应均禁止缓存并使用严格 CSP、`no-referrer`、`nosniff` 和防 iframe 响应头
 - 请只通过 HTTPS 使用，并妥善保管真实 2FA 密钥
