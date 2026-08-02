@@ -461,6 +461,7 @@ export function renderTwoFaPage(options: TwoFaPageOptions): string {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="description" content="由 Cloudflare Worker 服务端生成的 TOTP 验证码">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <title>双因素认证码</title>
     <style nonce="${nonce}">${PAGE_STYLES}</style>
   </head>

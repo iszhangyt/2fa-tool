@@ -66,13 +66,14 @@ test("direct page contains the token in the first self-contained HTML", async ()
   assert.match(html, />自动获取已停止</);
   assert.match(html, />继续获取</);
   assert.match(html, /fetch\("\/api\/totp"/);
+  assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg">/);
   assert.match(html, /startTicker\(\);\s*void replenish\(\);/);
   assert.match(html, /navigation\.responseStart - navigation\.requestStart/);
   assert.match(html, /responseServerNow >= body\.next\.expiresAt/);
   assert.match(html, /recoverAfterPageFreeze/);
   assert.match(html, /document\.addEventListener\("freeze"/);
   assert.doesNotMatch(html, /if \(document\.hidden\) return/);
-  assert.doesNotMatch(html, /<link\b|<script[^>]+src=/);
+  assert.doesNotMatch(html, /<link[^>]+rel="stylesheet"|<script[^>]+src=/);
   assert.doesNotMatch(html, new RegExp(RFC_SECRET));
   assert.match(csp, /script-src 'nonce-[a-f0-9]+'/);
 
