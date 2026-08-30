@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "test": "node --experimental-strip-types --test tests/totp.test.mjs tests/worker.test.mjs tests/client-boundary.test.mjs tests/snippet.test.mjs",
+    "test": "node --experimental-strip-types --test tests/totp.test.mjs tests/worker.test.mjs tests/edgeone.test.mjs tests/client-boundary.test.mjs tests/snippet.test.mjs",
     "build": "tsc --noEmit && vite build",
+    "build:edgeone": "tsc --noEmit && vite build --mode edgeone",
+    "dev:edgeone": "npx --yes edgeone@1.6.28 makers dev",
     "preview": "npm run build && wrangler dev --ip 0.0.0.0",
     "deploy": "npm run build && wrangler deploy"
   },

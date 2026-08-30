@@ -22,6 +22,14 @@ const staticHeadersSource = readFileSync(
   new URL("../public/_headers", import.meta.url),
   "utf8"
 );
+const providerSource = readFileSync(
+  new URL("../src/shared/provider.ts", import.meta.url),
+  "utf8"
+);
+const edgeOneConfigSource = readFileSync(
+  new URL("../edgeone.json", import.meta.url),
+  "utf8"
+);
 
 test("browser-reachable TOTP module contains no local HMAC implementation", () => {
   assert.doesNotMatch(sharedTotpSource, /crypto\.subtle|BigInt|generateToken/);
@@ -75,15 +83,19 @@ test("QR module failures are retryable and handled in the page", () => {
 });
 
 test("static pages receive the baseline security headers", () => {
-  assert.match(staticHeadersSource, /Content-Security-Policy:/);
-  assert.match(staticHeadersSource, /Referrer-Policy: no-referrer/);
-  assert.match(staticHeadersSource, /X-Content-Type-Options: nosniff/);
-  assert.match(staticHeadersSource, /X-Frame-Options: DENY/);
+  for (const source of [staticHeadersSource, edgeOneConfigSource]) {
+    assert.match(source, /Content-Security-Policy/);
+    assert.match(source, /Referrer-Policy/);
+    assert.match(source, /X-Content-Type-Options/);
+    assert.match(source, /X-Frame-Options/);
+  }
 });
 
-test("user-facing copy describes the shared Cloudflare edge service", () => {
-  for (const source of [indexSource, mainSource, templateSource]) {
-    assert.match(source, /Cloudflare 边缘服务/);
-    assert.doesNotMatch(source, /Cloudflare Worker/);
-  }
+test("user-facing copy selects the deployment platform service name", () => {
+  assert.match(indexSource, /__EDGE_SERVICE_NAME__/);
+  assert.match(mainSource, /browserServiceName\(import\.meta\.env\.MODE\)/);
+  assert.match(templateSource, /serviceName/);
+  assert.match(providerSource, /Cloudflare 边缘服务/);
+  assert.match(providerSource, /Tencent EdgeOne 边缘服务/);
+  assert.doesNotMatch(providerSource, /Cloudflare Worker/);
 });

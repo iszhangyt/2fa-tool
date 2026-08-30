@@ -15,6 +15,7 @@ import {
 } from "./shared/totp";
 import { copyText, formatToken, requireElement, showToast } from "./shared/ui";
 import { AUTO_REFRESH_DURATION_MS } from "./shared/refresh";
+import { browserServiceName } from "./shared/provider";
 
 interface SavedSecret {
   id: string;
@@ -25,6 +26,7 @@ interface SavedSecret {
 
 const STORAGE_KEY = "twofa-tool.saved-secrets.v1";
 const DEMO_SECRET = "JBSWY3DPEHPK3PXP";
+const EDGE_SERVICE_NAME = browserServiceName(import.meta.env.MODE);
 
 const secretInput = requireElement<HTMLInputElement>("#secretInput");
 const clearSecretButton = requireElement<HTMLButtonElement>("#clearSecret");
@@ -823,7 +825,7 @@ function openSaveDialog(): void {
     window.setTimeout(() => saveLabelInput.focus(), 0);
   } else {
     const fallbackLabel = window.prompt(
-      "填写账号名（可留空）。保存项只写入当前浏览器；生成验证码时密钥会发送到 Cloudflare 边缘服务。",
+      `填写账号名（可留空）。保存项只写入当前浏览器；生成验证码时密钥会发送到 ${EDGE_SERVICE_NAME}。`,
       saveLabelInput.value
     );
     if (fallbackLabel !== null) {

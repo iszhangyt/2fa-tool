@@ -1,6 +1,7 @@
 node_modules
 dist
 .wrangler
+.edgeone
 .vite
 .dev.vars
 .env
