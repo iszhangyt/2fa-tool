@@ -1,15 +1,16 @@
 # 2FA 验证工具
 
-一个支持同时部署到 Cloudflare Workers 和 Tencent EdgeOne Makers 的在线 TOTP/2FA 验证码工具。独立页和 `POST /api/totp` 都由部署平台的边缘服务计算，不依赖浏览器 Web Crypto 或用户电脑时间；Cloudflare 还可使用独立 Snippet 接管 API 或提供极简 `/mfa/*` 页面。
+一个支持同时部署到 Cloudflare Workers 和 Tencent EdgeOne Makers 的在线 TOTP/2FA 验证码工具。独立页和 `POST /api/totp` 都由部署平台的边缘服务计算，不依赖浏览器 Web Crypto 或用户电脑时间；Cloudflare 可使用独立 Snippet 接管 API 和极简 `/mfa/*` 页面，EdgeOne 则通过原生 Edge Function 提供对应的 `/mfa/*` 页面。
 
 ## 功能
 
 - Cloudflare Worker、Cloudflare Snippet 和 EdgeOne Edge Function 服务端生成当前和下一周期 TOTP，支持 SHA1、SHA256、SHA512
 - 支持 6、7、8 位验证码和 10 到 300 秒周期
 - `/2fa/YOUR_SECRET` 首个 HTML 直接包含验证码，无需等待前端计算
-- 周期切换只更新验证码和倒计时，不刷新页面
-- 自动获取可在前台和后台标签页中运行，达到内部上限后提示手动继续
-- 每次点击“继续获取”都会开始一个新的自动获取周期
+- `/mfa/YOUR_SECRET` 提供 CSS、JavaScript 全内联的极简服务端直出页面，不调用 `/api/totp`
+- 首页和 `/2fa/*` 的周期切换只更新验证码和倒计时，不刷新页面
+- 首页和 `/2fa/*` 的自动获取可在前台和后台标签页中运行，达到内部上限后提示手动继续
+- 首页和 `/2fa/*` 每次点击“继续获取”都会开始一个新的自动获取周期
 - 支持生成验证器二维码
 - 支持在浏览器本地保存密钥和账号名
 - 独立页支持 GET 参数：`algorithm`、`digits`、`period`
@@ -36,7 +37,7 @@ npm run preview
 npm run dev:edgeone
 ```
 
-首次使用 EdgeOne CLI 时需要按照终端提示登录并关联 Makers 项目。测试覆盖 RFC 6238 的 SHA1、SHA256、SHA512 官方向量，以及 Worker、EdgeOne、Snippet 的 API 兼容性、请求体限制、异常回退、服务端首屏、首次时间校准、后台恢复、安全头、跨域限制和 Cloudflare 限流响应。
+首次使用 EdgeOne CLI 时需要按照终端提示登录并关联 Makers 项目。测试覆盖 RFC 6238 的 SHA1、SHA256、SHA512 官方向量，以及 Worker、EdgeOne、Snippet 的 API 兼容性、请求体限制、异常回退、服务端首屏、首次时间校准、后台恢复、EdgeOne MFA 刷新上限、安全头、跨域限制和 Cloudflare 限流响应。
 
 ## 构建与部署
 
@@ -98,11 +99,16 @@ EdgeOne 仅为以下动态路由执行 Edge Function：
 /2fa            支持 GET、HEAD，其他方法返回 405
 /2fa/           支持 GET、HEAD，其他方法返回 405
 /2fa/*          支持 GET、HEAD，其他方法返回 405
+/mfa            支持 GET、HEAD，其他方法返回 405
+/mfa/           支持 GET、HEAD，其他方法返回 405
+/mfa/*          支持 GET、HEAD，其他方法返回 405
 ```
 
 首页、favicon 和 `/assets/*` 由 Makers 静态资源直接响应，不经过 Edge Function。项目没有配置全站 Middleware 或 SPA fallback，静态页面的安全头与缓存策略通过 `edgeone.json` 管理；动态 HTML 和 API 仍由应用代码返回 `private, no-store`。
 
-EdgeOne 部署不包含 `/mfa/*`，也不部署 `snippets/` 下的任何文件；这些功能继续作为 Cloudflare 专用补丁。EdgeOne 当前不配置应用内或平台精准限流，Cloudflare 的 Rate Limiting binding 不会被复制到 EdgeOne。
+EdgeOne 的 `/mfa/*` 由独立 Edge Function 服务端计算并直出极简 HTML，页面不调用 `/api/totp`，正常响应使用 `X-2FA-Engine: mfa-edgeone-v1`。每次打开页面最多自动刷新 5 次；第 5 次刷新得到的验证码过期后，页面提示手动刷新，用户手动刷新后开始新一轮。前后台切换只在验证码过期或时间锚点异常时刷新，普通切回前台不会产生请求。
+
+`snippets/` 下的文件仍是 Cloudflare 专用补丁，不参与 EdgeOne 构建；Cloudflare Snippet 版本的 `/mfa/*` 保持无限刷新。EdgeOne 当前不配置应用内或平台精准限流，Cloudflare 的 Rate Limiting binding 不会被复制到 EdgeOne。
 
 导入仓库后，先使用 Makers 自动生成的 Preview 域名验收，再把 `main` 作为生产环境。免费版当前提供每月 300 万次 Edge Function 执行和 300 万毫秒 CPU 时间，实际额度以 Makers 控制台与官方文档为准。
 
@@ -164,13 +170,15 @@ Snippet 直接响应使用 `X-2FA-Engine: snippet-v1`。可捕获的非预期异
 ```text
 /2fa/JBSWY3DPEHPK3PXP
 /2fa/JBSWY3DPEHPK3PXP?algorithm=SHA256&digits=8&period=60
+/mfa/JBSWY3DPEHPK3PXP
+/mfa/JBSWY3DPEHPK3PXP?algorithm=SHA256&digits=8&period=60
 ```
 
 ## 安全说明
 
 - Worker、Edge Function 和 Snippet 只在单次请求内存中使用密钥，不写入 KV、D1 或其他持久化存储
 - API 请求体、密钥和验证码不会由应用代码记录
-- `/2fa/YOUR_SECRET` 会让密钥出现在 URL、浏览器历史及部署平台的访问或函数日志中
+- `/2fa/YOUR_SECRET` 和 `/mfa/YOUR_SECRET` 会让密钥出现在 URL、浏览器历史及部署平台的访问或函数日志中
 - 首页保存的密钥仅写入当前浏览器的 `localStorage`，但生成验证码时会发送到当前部署平台的边缘服务
 - 所有动态响应均禁止缓存并使用严格 CSP、`no-referrer`、`nosniff` 和防 iframe 响应头
 - 请只通过 HTTPS 使用，并妥善保管真实 2FA 密钥
